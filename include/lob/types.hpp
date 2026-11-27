@@ -10,6 +10,13 @@ using Quantity = std::uint64_t;
 
 enum class Side : std::uint8_t { Buy, Sell };
 
+// What happens to the part of a limit order that does not trade on arrival.
+enum class TimeInForce : std::uint8_t {
+    GoodTillCancel,     // rests on the book
+    ImmediateOrCancel,  // is dropped
+    FillOrKill,         // the order trades in full on arrival or not at all
+};
+
 // One execution between a resting order (maker) and an incoming order (taker).
 // The trade price is always the resting order's price.
 struct Trade {

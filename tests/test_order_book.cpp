@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
+#include <limits>
 #include <vector>
 
 using namespace lob;
@@ -15,10 +17,17 @@ std::vector<Trade> trades_of(const Result& result) {
     return {result.trades.begin(), result.trades.end()};
 }
 
+// Every rule is tested on both level containers.
+template <class Book>
+class OrderBookTest : public ::testing::Test {};
+
+using Books = ::testing::Types<OrderBook, ArrayOrderBook>;
+TYPED_TEST_SUITE(OrderBookTest, Books);
+
 }  // namespace
 
-TEST(OrderBook, StartsEmpty) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, StartsEmpty) {
+    TypeParam book;
     EXPECT_TRUE(book.empty());
     EXPECT_EQ(book.order_count(), 0u);
     EXPECT_FALSE(book.best_bid().has_value());
@@ -26,8 +35,8 @@ TEST(OrderBook, StartsEmpty) {
     EXPECT_EQ(book.depth(Side::Buy, 100), 0u);
 }
 
-TEST(OrderBook, RestingOrdersSetBestPricesAndDepth) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, RestingOrdersSetBestPricesAndDepth) {
+    TypeParam book;
     const Result r = book.add_limit(1, Side::Buy, 99, 10);
     EXPECT_TRUE(r.accepted);
     EXPECT_EQ(r.filled, 0u);
@@ -51,8 +60,8 @@ TEST(OrderBook, RestingOrdersSetBestPricesAndDepth) {
     EXPECT_EQ(book.open_quantity(3), 7u);
 }
 
-TEST(OrderBook, IncomingOrderTradesAtRestingPrice) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, IncomingOrderTradesAtRestingPrice) {
+    TypeParam book;
     book.add_limit(1, Side::Sell, 100, 10);
 
     // The buyer is willing to pay 105 but gets the resting price of 100.
@@ -64,8 +73,8 @@ TEST(OrderBook, IncomingOrderTradesAtRestingPrice) {
     EXPECT_TRUE(book.empty());
 }
 
-TEST(OrderBook, RemainderOfIncomingOrderRests) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, RemainderOfIncomingOrderRests) {
+    TypeParam book;
     book.add_limit(1, Side::Sell, 100, 4);
 
     const Result r = book.add_limit(2, Side::Buy, 100, 10);
@@ -77,8 +86,8 @@ TEST(OrderBook, RemainderOfIncomingOrderRests) {
     EXPECT_FALSE(book.best_ask().has_value());
 }
 
-TEST(OrderBook, RemainderOfRestingOrderStaysAtFrontOfQueue) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, RemainderOfRestingOrderStaysAtFrontOfQueue) {
+    TypeParam book;
     book.add_limit(1, Side::Sell, 100, 10);
     book.add_limit(2, Side::Sell, 100, 10);
 
@@ -91,8 +100,8 @@ TEST(OrderBook, RemainderOfRestingOrderStaysAtFrontOfQueue) {
     EXPECT_EQ(trades_of(r), (std::vector<Trade>{{1, 4, 100, 6}, {2, 4, 100, 2}}));
 }
 
-TEST(OrderBook, BetterPriceMatchesFirst) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, BetterPriceMatchesFirst) {
+    TypeParam book;
     book.add_limit(1, Side::Sell, 102, 5);
     book.add_limit(2, Side::Sell, 100, 5);  // arrives later but is cheaper
     book.add_limit(3, Side::Buy, 97, 5);
@@ -104,8 +113,8 @@ TEST(OrderBook, BetterPriceMatchesFirst) {
               (std::vector<Trade>{{4, 6, 99, 5}}));
 }
 
-TEST(OrderBook, SamePriceMatchesInArrivalOrder) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, SamePriceMatchesInArrivalOrder) {
+    TypeParam book;
     book.add_limit(1, Side::Buy, 100, 3);
     book.add_limit(2, Side::Buy, 100, 3);
     book.add_limit(3, Side::Buy, 100, 3);
@@ -116,8 +125,8 @@ TEST(OrderBook, SamePriceMatchesInArrivalOrder) {
     EXPECT_EQ(book.open_quantity(3), 2u);
 }
 
-TEST(OrderBook, LimitOrderSweepsLevelsOnlyUpToItsLimit) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, LimitOrderSweepsLevelsOnlyUpToItsLimit) {
+    TypeParam book;
     book.add_limit(1, Side::Sell, 100, 5);
     book.add_limit(2, Side::Sell, 101, 5);
     book.add_limit(3, Side::Sell, 102, 5);
@@ -130,8 +139,8 @@ TEST(OrderBook, LimitOrderSweepsLevelsOnlyUpToItsLimit) {
     EXPECT_EQ(book.best_ask(), 102);
 }
 
-TEST(OrderBook, MarketOrderSweepsAndDropsUnfilledRemainder) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, MarketOrderSweepsAndDropsUnfilledRemainder) {
+    TypeParam book;
     book.add_limit(1, Side::Buy, 100, 5);
     book.add_limit(2, Side::Buy, 98, 5);
 
@@ -143,8 +152,8 @@ TEST(OrderBook, MarketOrderSweepsAndDropsUnfilledRemainder) {
     EXPECT_TRUE(book.empty());  // the 2 unfilled lots were dropped
 }
 
-TEST(OrderBook, MarketOrderOnEmptyBookTradesNothing) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, MarketOrderOnEmptyBookTradesNothing) {
+    TypeParam book;
     const Result r = book.add_market(1, Side::Buy, 5);
     EXPECT_TRUE(r.accepted);
     EXPECT_EQ(r.filled, 0u);
@@ -152,8 +161,8 @@ TEST(OrderBook, MarketOrderOnEmptyBookTradesNothing) {
     EXPECT_TRUE(book.empty());
 }
 
-TEST(OrderBook, CancelRemovesOrderAndEmptyLevel) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, CancelRemovesOrderAndEmptyLevel) {
+    TypeParam book;
     book.add_limit(1, Side::Buy, 100, 5);
     book.add_limit(2, Side::Buy, 99, 5);
 
@@ -167,8 +176,8 @@ TEST(OrderBook, CancelRemovesOrderAndEmptyLevel) {
     EXPECT_FALSE(book.cancel(42));  // never existed
 }
 
-TEST(OrderBook, CancelInMiddleOfQueueKeepsOrderOfTheOthers) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, CancelInMiddleOfQueueKeepsOrderOfTheOthers) {
+    TypeParam book;
     book.add_limit(1, Side::Sell, 100, 2);
     book.add_limit(2, Side::Sell, 100, 2);
     book.add_limit(3, Side::Sell, 100, 2);
@@ -182,8 +191,8 @@ TEST(OrderBook, CancelInMiddleOfQueueKeepsOrderOfTheOthers) {
     EXPECT_EQ(trades_of(r), (std::vector<Trade>{{1, 5, 100, 2}, {3, 5, 100, 2}}));
 }
 
-TEST(OrderBook, ModifyDownKeepsQueuePosition) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, ModifyDownKeepsQueuePosition) {
+    TypeParam book;
     book.add_limit(1, Side::Buy, 100, 10);
     book.add_limit(2, Side::Buy, 100, 10);
 
@@ -196,8 +205,8 @@ TEST(OrderBook, ModifyDownKeepsQueuePosition) {
     EXPECT_EQ(trades_of(r), (std::vector<Trade>{{1, 3, 100, 4}, {2, 3, 100, 2}}));
 }
 
-TEST(OrderBook, ModifyUpMovesToBackOfQueue) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, ModifyUpMovesToBackOfQueue) {
+    TypeParam book;
     book.add_limit(1, Side::Buy, 100, 5);
     book.add_limit(2, Side::Buy, 100, 5);
 
@@ -208,8 +217,8 @@ TEST(OrderBook, ModifyUpMovesToBackOfQueue) {
     EXPECT_EQ(trades_of(r), (std::vector<Trade>{{2, 3, 100, 5}, {1, 3, 100, 1}}));
 }
 
-TEST(OrderBook, ModifyPriceCanCrossAndTrade) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, ModifyPriceCanCrossAndTrade) {
+    TypeParam book;
     book.add_limit(1, Side::Sell, 101, 5);
     book.add_limit(2, Side::Buy, 99, 8);
 
@@ -222,8 +231,8 @@ TEST(OrderBook, ModifyPriceCanCrossAndTrade) {
     EXPECT_EQ(book.depth(Side::Buy, 99), 0u);
 }
 
-TEST(OrderBook, RejectedRequestsLeaveTheBookUnchanged) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, RejectedRequestsLeaveTheBookUnchanged) {
+    TypeParam book;
     book.add_limit(1, Side::Buy, 100, 5);
 
     EXPECT_FALSE(book.add_limit(1, Side::Sell, 100, 5).accepted);  // duplicate id
@@ -238,12 +247,145 @@ TEST(OrderBook, RejectedRequestsLeaveTheBookUnchanged) {
     EXPECT_EQ(book.depth(Side::Buy, 100), 5u);
 }
 
-TEST(OrderBook, IdOfAFilledOrderCanBeUsedAgain) {
-    OrderBook book;
+TYPED_TEST(OrderBookTest, IdOfAFilledOrderCanBeUsedAgain) {
+    TypeParam book;
     book.add_limit(1, Side::Buy, 100, 5);
     book.add_market(2, Side::Sell, 5);
     EXPECT_TRUE(book.empty());
 
     EXPECT_TRUE(book.add_limit(1, Side::Sell, 101, 3).accepted);
     EXPECT_EQ(book.best_ask(), 101);
+}
+
+TYPED_TEST(OrderBookTest, ImmediateOrCancelDropsTheRemainder) {
+    TypeParam book;
+    book.add_limit(1, Side::Sell, 100, 5);
+    book.add_limit(2, Side::Sell, 102, 5);
+
+    const Result r = book.add_limit(3, Side::Buy, 101, 8, TimeInForce::ImmediateOrCancel);
+    EXPECT_TRUE(r.accepted);
+    EXPECT_EQ(r.filled, 5u);
+    EXPECT_EQ(r.resting, 0u);
+    EXPECT_EQ(trades_of(r), (std::vector<Trade>{{1, 3, 100, 5}}));
+    EXPECT_EQ(book.open_quantity(3), 0u);
+    EXPECT_FALSE(book.best_bid().has_value());
+    EXPECT_EQ(book.best_ask(), 102);
+}
+
+TYPED_TEST(OrderBookTest, ImmediateOrCancelThatDoesNotCrossDoesNothing) {
+    TypeParam book;
+    book.add_limit(1, Side::Sell, 100, 5);
+
+    const Result r = book.add_limit(2, Side::Buy, 99, 5, TimeInForce::ImmediateOrCancel);
+    EXPECT_TRUE(r.accepted);
+    EXPECT_EQ(r.filled, 0u);
+    EXPECT_TRUE(r.trades.empty());
+    EXPECT_EQ(book.order_count(), 1u);
+}
+
+TYPED_TEST(OrderBookTest, FillOrKillTradesInFullAcrossLevels) {
+    TypeParam book;
+    book.add_limit(1, Side::Buy, 100, 4);
+    book.add_limit(2, Side::Buy, 99, 4);
+    book.add_limit(3, Side::Buy, 98, 4);
+
+    const Result r = book.add_limit(4, Side::Sell, 99, 8, TimeInForce::FillOrKill);
+    EXPECT_TRUE(r.accepted);
+    EXPECT_EQ(r.filled, 8u);
+    EXPECT_EQ(trades_of(r), (std::vector<Trade>{{1, 4, 100, 4}, {2, 4, 99, 4}}));
+    EXPECT_EQ(book.best_bid(), 98);
+}
+
+TYPED_TEST(OrderBookTest, FillOrKillIsKilledWhenCrossingQuantityIsShort) {
+    TypeParam book;
+    book.add_limit(1, Side::Sell, 100, 4);
+    book.add_limit(2, Side::Sell, 101, 3);
+    book.add_limit(3, Side::Sell, 102, 50);  // enough quantity, but beyond the limit price
+
+    const Result r = book.add_limit(4, Side::Buy, 101, 8, TimeInForce::FillOrKill);
+    EXPECT_TRUE(r.accepted);
+    EXPECT_EQ(r.filled, 0u);
+    EXPECT_EQ(r.resting, 0u);
+    EXPECT_TRUE(r.trades.empty());
+    // The book is exactly as before.
+    EXPECT_EQ(book.order_count(), 3u);
+    EXPECT_EQ(book.depth(Side::Sell, 100), 4u);
+    EXPECT_EQ(book.depth(Side::Sell, 101), 3u);
+    EXPECT_EQ(book.open_quantity(4), 0u);
+
+    // One more unit at a crossing price and the same order fills.
+    book.add_limit(5, Side::Sell, 101, 1);
+    EXPECT_EQ(book.add_limit(4, Side::Buy, 101, 8, TimeInForce::FillOrKill).filled, 8u);
+}
+
+TYPED_TEST(OrderBookTest, BestPriceIsFoundAcrossGapsBetweenLevels) {
+    TypeParam book;
+    book.add_limit(1, Side::Buy, 1000, 1);
+    book.add_limit(2, Side::Buy, 400, 1);
+    book.add_limit(3, Side::Buy, 700, 1);
+    book.add_limit(4, Side::Sell, 5000, 1);
+    book.add_limit(5, Side::Sell, 9000, 1);
+    EXPECT_EQ(book.level_count(Side::Buy), 3u);
+
+    book.cancel(1);
+    EXPECT_EQ(book.best_bid(), 700);
+    book.cancel(3);
+    EXPECT_EQ(book.best_bid(), 400);
+    book.cancel(4);
+    EXPECT_EQ(book.best_ask(), 9000);
+    book.cancel(2);
+    EXPECT_FALSE(book.best_bid().has_value());
+}
+
+TEST(ArrayOrderBook, GrowsInBothDirectionsAndKeepsItsOrders) {
+    ArrayOrderBook book;
+    book.add_limit(1, Side::Buy, 0, 3);
+    book.add_limit(2, Side::Buy, -200000, 4);  // far below the first price
+    book.add_limit(3, Side::Buy, 300000, 5);   // far above it
+    book.add_limit(4, Side::Sell, 1000000, 6);
+    book.add_limit(5, Side::Sell, 600000, 7);
+
+    EXPECT_EQ(book.best_bid(), 300000);
+    EXPECT_EQ(book.best_ask(), 600000);
+    EXPECT_EQ(book.depth(Side::Buy, 0), 3u);
+    EXPECT_EQ(book.depth(Side::Buy, -200000), 4u);
+    EXPECT_EQ(book.depth(Side::Buy, 300000), 5u);
+    EXPECT_EQ(book.depth(Side::Buy, 12345), 0u);
+    EXPECT_EQ(book.level_count(Side::Buy), 3u);
+
+    // A sell through all three bids trades them best price first.
+    const Result r = book.add_market(6, Side::Sell, 12);
+    EXPECT_EQ(trades_of(r), (std::vector<Trade>{{3, 6, 300000, 5}, {1, 6, 0, 3}, {2, 6, -200000, 4}}));
+    EXPECT_FALSE(book.best_bid().has_value());
+}
+
+TEST(ArrayOrderBook, RejectsRestingPricesBeyondItsRange) {
+    const Price far = static_cast<Price>(ArrayLevels<std::less<>>::max_span);
+    ArrayOrderBook book;
+    book.add_limit(1, Side::Buy, 100, 5);
+    book.add_limit(2, Side::Sell, 200, 5);
+
+    // Too far from the bids already in the array to rest.
+    EXPECT_FALSE(book.add_limit(3, Side::Buy, 100 - far, 5).accepted);
+    EXPECT_FALSE(book.modify(1, 100 - far, 5).accepted);
+    EXPECT_EQ(book.open_quantity(1), 5u);  // the rejected modify left the order alone
+    EXPECT_EQ(book.order_count(), 2u);
+
+    // An order that cannot rest is not limited by the range of its own side.
+    const Result r = book.add_limit(4, Side::Buy, 100 + far, 5, TimeInForce::ImmediateOrCancel);
+    EXPECT_TRUE(r.accepted);
+    EXPECT_EQ(r.filled, 5u);
+
+    // The same prices are fine for the map-based book.
+    OrderBook unbounded;
+    unbounded.add_limit(1, Side::Buy, 100, 5);
+    EXPECT_TRUE(unbounded.add_limit(3, Side::Buy, 100 - far, 5).accepted);
+}
+
+TEST(ArrayOrderBook, HandlesTheExtremePrices) {
+    ArrayOrderBook book;
+    EXPECT_TRUE(book.add_limit(1, Side::Buy, std::numeric_limits<Price>::min(), 1).accepted);
+    EXPECT_TRUE(book.add_limit(2, Side::Sell, std::numeric_limits<Price>::max(), 1).accepted);
+    EXPECT_EQ(book.best_bid(), std::numeric_limits<Price>::min());
+    EXPECT_EQ(book.best_ask(), std::numeric_limits<Price>::max());
 }

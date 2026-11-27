@@ -23,6 +23,12 @@ if(LOB_SANITIZE)
   target_link_options(lob PUBLIC -fsanitize=address,undefined)
 endif()
 
+option(LOB_BUILD_BENCHMARK "Build the benchmark" ON)
+if(LOB_BUILD_BENCHMARK)
+  add_executable(lob_bench bench/bench_order_book.cpp)
+  target_link_libraries(lob_bench PRIVATE lob)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   include(FetchContent)
@@ -40,4 +46,9 @@ if(BUILD_TESTING)
 
   include(GoogleTest)
   gtest_discover_tests(lob_tests)
+
+  if(LOB_BUILD_BENCHMARK)
+    # A short run, to keep the benchmark compiling and its two books in agreement.
+    add_test(NAME bench_smoke COMMAND lob_bench --ops 20000 --prefill 2000 --repeats 1)
+  endif()
 endif()

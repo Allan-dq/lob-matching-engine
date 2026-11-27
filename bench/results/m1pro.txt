@@ -1,0 +1,16 @@
+Apple M1 Pro, macOS 27.2.1, Apple clang 21.0.0, Release (-O3), single thread.
+Command: ./build/lob_bench
+
+2000000 timed requests per run after 20000 resting orders, seed 42, 7 throughput runs.
+Clock: smallest step 41 ns, median cost of a pair of readings 42 ns.
+
+| flow  | levels in    | ns/req  | M req/s | ns/req  | p50   | p99   | p99.9  | max       |
+|       |              | (best)  | (best)  | (median)| ns    | ns    | ns     | ns        |
+|-------|--------------|---------|---------|---------|-------|-------|--------|-----------|
+| tight | std::map     |    64.2 |   15.58 |    65.1 |    42 |   167 |    250 |     33833 |
+| tight | tick array   |    52.1 |   19.18 |    52.8 |    42 |   167 |    250 |     42708 |
+| wide  | std::map     |    96.9 |   10.32 |    98.1 |    83 |   250 |    375 |     40500 |
+| wide  | tick array   |    57.1 |   17.51 |    58.0 |    42 |   167 |    292 |     39750 |
+
+tight: 54% new resting orders, 37% cancels, 5% market orders, 5% immediate-or-cancel; ends with 10001 orders on 68 price levels.
+wide: 52% new resting orders, 38% cancels, 5% market orders, 5% immediate-or-cancel; ends with 10012 orders on 2526 price levels.

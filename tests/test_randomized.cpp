@@ -16,7 +16,8 @@ constexpr Price kLowPrice = 95;
 constexpr Price kHighPrice = 105;
 
 // Compares everything observable about the two books.
-void expect_same_state(const OrderBook& book, const ReferenceBook& reference, OrderId max_id) {
+template <class Book>
+void expect_same_state(const Book& book, const ReferenceBook& reference, OrderId max_id) {
     ASSERT_EQ(book.order_count(), reference.order_count());
     ASSERT_EQ(book.best_bid(), reference.best(Side::Buy));
     ASSERT_EQ(book.best_ask(), reference.best(Side::Sell));
@@ -30,6 +31,7 @@ void expect_same_state(const OrderBook& book, const ReferenceBook& reference, Or
 
 // Drives the real book and the naive reference book with the same random
 // stream of requests and requires identical trades and identical state.
+template <class Book>
 void run_differential(std::uint64_t seed, int steps) {
     std::mt19937_64 rng(seed);
     std::uniform_int_distribution<int> action(0, 99);
@@ -37,7 +39,7 @@ void run_differential(std::uint64_t seed, int steps) {
     std::uniform_int_distribution<Quantity> quantity(0, 20);  // 0 exercises the reject path
     std::bernoulli_distribution coin(0.5);
 
-    OrderBook book;
+    Book book;
     ReferenceBook reference;
     OrderId next_id = 1;
 
@@ -51,8 +53,12 @@ void run_differential(std::uint64_t seed, int steps) {
             const OrderId id = a < 3 ? some_id : next_id++;
             const Price p = price(rng);
             const Quantity q = quantity(rng);
-            const Result got = book.add_limit(id, side, p, q);
-            const auto want = reference.add_limit(id, side, p, q);
+            // Three in ten are immediate-or-cancel or fill-or-kill.
+            const TimeInForce tif = a % 10 == 7   ? TimeInForce::FillOrKill
+                                    : a % 10 >= 8 ? TimeInForce::ImmediateOrCancel
+                                                  : TimeInForce::GoodTillCancel;
+            const Result got = book.add_limit(id, side, p, q, tif);
+            const auto want = reference.add_limit(id, side, p, q, tif);
             ASSERT_EQ(got.accepted, want.accepted) << "step " << step;
             ASSERT_EQ(std::vector<Trade>(got.trades.begin(), got.trades.end()), want.trades)
                 << "step " << step;
@@ -91,14 +97,12 @@ void run_differential(std::uint64_t seed, int steps) {
 
 }  // namespace
 
-TEST(OrderBookRandomized, MatchesReferenceBookSeed1) {
-    run_differential(1, 20000);
+TEST(OrderBookRandomized, MapLevelsMatchReferenceBook) {
+    for (std::uint64_t seed : {1, 2, 3})
+        run_differential<OrderBook>(seed, 20000);
 }
 
-TEST(OrderBookRandomized, MatchesReferenceBookSeed2) {
-    run_differential(2, 20000);
-}
-
-TEST(OrderBookRandomized, MatchesReferenceBookSeed3) {
-    run_differential(3, 20000);
+TEST(OrderBookRandomized, ArrayLevelsMatchReferenceBook) {
+    for (std::uint64_t seed : {1, 2, 3})
+        run_differential<ArrayOrderBook>(seed, 20000);
 }

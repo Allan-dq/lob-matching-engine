@@ -19,12 +19,15 @@ class ReferenceBook {
         std::vector<Trade> trades;
     };
 
-    Outcome add_limit(OrderId id, Side side, Price price, Quantity quantity) {
+    Outcome add_limit(OrderId id, Side side, Price price, Quantity quantity,
+                      TimeInForce time_in_force = TimeInForce::GoodTillCancel) {
         if (quantity == 0 || find(id) != orders_.end())
             return {};
         Outcome out{true, {}};
+        if (time_in_force == TimeInForce::FillOrKill && crossing_quantity(side, price) < quantity)
+            return out;
         const Quantity remaining = match(id, side, quantity, price, out.trades);
-        if (remaining > 0)
+        if (remaining > 0 && time_in_force == TimeInForce::GoodTillCancel)
             orders_.push_back({id, side, price, remaining, next_arrival_++});
         return out;
     }
@@ -98,6 +101,16 @@ class ReferenceBook {
     std::vector<Entry>::iterator find(OrderId id) {
         return std::find_if(orders_.begin(), orders_.end(),
                             [id](const Entry& o) { return o.id == id; });
+    }
+
+    // Total quantity a taker on `taker_side` with this limit price could trade.
+    Quantity crossing_quantity(Side taker_side, Price limit) const {
+        Quantity total = 0;
+        for (const Entry& o : orders_)
+            if (o.side != taker_side &&
+                (taker_side == Side::Buy ? o.price <= limit : o.price >= limit))
+                total += o.quantity;
+        return total;
     }
 
     // limit == nullopt means a market order. Returns the unfilled quantity.

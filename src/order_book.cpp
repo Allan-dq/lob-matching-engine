@@ -4,30 +4,28 @@
 
 namespace lob {
 
-OrderBook::OrderBook(std::size_t expected_orders) {
+template <template <class> class Levels>
+BasicOrderBook<Levels>::BasicOrderBook(std::size_t expected_orders) {
     orders_.reserve(expected_orders);
     index_.reserve(expected_orders);
 }
 
-Result OrderBook::add_limit(OrderId id, Side side, Price price, Quantity quantity) {
+template <template <class> class Levels>
+Result BasicOrderBook<Levels>::add_limit(OrderId id, Side side, Price price, Quantity quantity,
+                                         TimeInForce time_in_force) {
     trades_.clear();
     if (quantity == 0 || index_.contains(id))
         return {};
 
-    Quantity remaining = 0;
-    if (side == Side::Buy) {
-        remaining = match(asks_, id, quantity, [price](Price ask) { return ask <= price; });
-        if (remaining > 0)
-            rest(bids_, id, side, price, remaining);
-    } else {
-        remaining = match(bids_, id, quantity, [price](Price bid) { return bid >= price; });
-        if (remaining > 0)
-            rest(asks_, id, side, price, remaining);
-    }
-    return {true, quantity - remaining, remaining, trades_};
+    if (side == Side::Buy)
+        return add(asks_, bids_, id, side, price, quantity, time_in_force,
+                   [price](Price ask) { return ask <= price; });
+    return add(bids_, asks_, id, side, price, quantity, time_in_force,
+               [price](Price bid) { return bid >= price; });
 }
 
-Result OrderBook::add_market(OrderId id, Side side, Quantity quantity) {
+template <template <class> class Levels>
+Result BasicOrderBook<Levels>::add_market(OrderId id, Side side, Quantity quantity) {
     trades_.clear();
     if (quantity == 0 || index_.contains(id))
         return {};
@@ -38,7 +36,8 @@ Result OrderBook::add_market(OrderId id, Side side, Quantity quantity) {
     return {true, quantity - remaining, 0, trades_};
 }
 
-bool OrderBook::cancel(OrderId id) {
+template <template <class> class Levels>
+bool BasicOrderBook<Levels>::cancel(OrderId id) {
     const auto it = index_.find(id);
     if (it == index_.end())
         return false;
@@ -51,7 +50,8 @@ bool OrderBook::cancel(OrderId id) {
     return true;
 }
 
-Result OrderBook::modify(OrderId id, Price new_price, Quantity new_quantity) {
+template <template <class> class Levels>
+Result BasicOrderBook<Levels>::modify(OrderId id, Price new_price, Quantity new_quantity) {
     trades_.clear();
     const auto it = index_.find(id);
     if (it == index_.end() || new_quantity == 0)
@@ -59,60 +59,100 @@ Result OrderBook::modify(OrderId id, Price new_price, Quantity new_quantity) {
 
     Order& order = orders_[it->second];
     if (new_price == order.price && new_quantity <= order.quantity) {
-        Level& level = order.side == Side::Buy ? bids_.find(order.price)->second
-                                               : asks_.find(order.price)->second;
+        Level& level = order.side == Side::Buy ? *bids_.find(order.price)
+                                               : *asks_.find(order.price);
         level.total -= order.quantity - new_quantity;
         order.quantity = new_quantity;
         return {true, 0, new_quantity, trades_};
     }
 
     const Side side = order.side;  // copy before cancel() recycles the slot
+    if (!(side == Side::Buy ? bids_.can_hold(new_price) : asks_.can_hold(new_price)))
+        return {};
     cancel(id);
     return add_limit(id, side, new_price, new_quantity);
 }
 
-std::optional<Price> OrderBook::best_bid() const {
+template <template <class> class Levels>
+std::optional<Price> BasicOrderBook<Levels>::best_bid() const {
     if (bids_.empty())
         return std::nullopt;
-    return bids_.begin()->first;
+    return bids_.best_price();
 }
 
-std::optional<Price> OrderBook::best_ask() const {
+template <template <class> class Levels>
+std::optional<Price> BasicOrderBook<Levels>::best_ask() const {
     if (asks_.empty())
         return std::nullopt;
-    return asks_.begin()->first;
+    return asks_.best_price();
 }
 
-Quantity OrderBook::depth(Side side, Price price) const {
-    if (side == Side::Buy) {
-        const auto it = bids_.find(price);
-        return it == bids_.end() ? 0 : it->second.total;
-    }
-    const auto it = asks_.find(price);
-    return it == asks_.end() ? 0 : it->second.total;
+template <template <class> class Levels>
+Quantity BasicOrderBook<Levels>::depth(Side side, Price price) const {
+    const Level* level = side == Side::Buy ? bids_.find(price) : asks_.find(price);
+    return level == nullptr ? 0 : level->total;
 }
 
-Quantity OrderBook::open_quantity(OrderId id) const {
+template <template <class> class Levels>
+Quantity BasicOrderBook<Levels>::open_quantity(OrderId id) const {
     const auto it = index_.find(id);
     return it == index_.end() ? 0 : orders_[it->second].quantity;
 }
 
-std::size_t OrderBook::level_count(Side side) const {
+template <template <class> class Levels>
+std::size_t BasicOrderBook<Levels>::level_count(Side side) const {
     return side == Side::Buy ? bids_.size() : asks_.size();
+}
+
+// The part of add_limit that is the same for both sides: `opposite` is the
+// side the order trades against, `own` the side it would rest on.
+template <template <class> class Levels>
+template <class Opposite, class Own, class Crosses>
+Result BasicOrderBook<Levels>::add(Opposite& opposite, Own& own, OrderId id, Side side,
+                                   Price price, Quantity quantity, TimeInForce time_in_force,
+                                   Crosses crosses) {
+    const bool may_rest = time_in_force == TimeInForce::GoodTillCancel;
+    if (may_rest && !own.can_hold(price))
+        return {};
+    if (time_in_force == TimeInForce::FillOrKill && !can_fill(opposite, quantity, crosses))
+        return {true, 0, 0, trades_};
+
+    const Quantity remaining = match(opposite, id, quantity, crosses);
+    const Quantity resting = may_rest ? remaining : 0;
+    if (resting > 0)
+        rest(own, id, side, price, resting);
+    return {true, quantity - remaining, resting, trades_};
+}
+
+// Whether `quantity` can trade in full against `levels` at crossing prices.
+// Reads the level totals only; the book is not changed.
+template <template <class> class Levels>
+template <class Side_, class Crosses>
+bool BasicOrderBook<Levels>::can_fill(const Side_& levels, Quantity quantity,
+                                      Crosses crosses) const {
+    Quantity missing = quantity;
+    levels.scan([&](Price price, const Level& level) {
+        if (!crosses(price))
+            return false;
+        missing -= std::min(missing, level.total);
+        return missing > 0;
+    });
+    return missing == 0;
 }
 
 // Fills `quantity` against `levels`, best price first and oldest order first
 // within a price, for as long as crosses(level price) holds. Returns the
 // quantity that could not be filled.
-template <class Levels, class Crosses>
-Quantity OrderBook::match(Levels& levels, OrderId taker_id, Quantity quantity, Crosses crosses) {
+template <template <class> class Levels>
+template <class Side_, class Crosses>
+Quantity BasicOrderBook<Levels>::match(Side_& levels, OrderId taker_id, Quantity quantity,
+                                       Crosses crosses) {
     Quantity remaining = quantity;
     while (remaining > 0 && !levels.empty()) {
-        const auto best = levels.begin();
-        if (!crosses(best->first))
+        if (!crosses(levels.best_price()))
             break;
 
-        Level& level = best->second;
+        Level& level = levels.best();
         while (remaining > 0 && level.head != npos) {
             const Slot slot = level.head;
             Order& maker = orders_[slot];
@@ -133,16 +173,18 @@ Quantity OrderBook::match(Levels& levels, OrderId taker_id, Quantity quantity, C
             }
         }
         if (level.head == npos)
-            levels.erase(best);
+            levels.erase_best();
     }
     return remaining;
 }
 
 // Appends a new order to the back of the queue at `price`.
-template <class Levels>
-void OrderBook::rest(Levels& levels, OrderId id, Side side, Price price, Quantity quantity) {
+template <template <class> class Levels>
+template <class Side_>
+void BasicOrderBook<Levels>::rest(Side_& levels, OrderId id, Side side, Price price,
+                                  Quantity quantity) {
     const Slot slot = allocate();
-    Level& level = levels[price];  // creates the level if it is not there yet
+    Level& level = levels.get_or_create(price);
     orders_[slot] = Order{id, price, quantity, side, level.tail, npos};
     if (level.tail != npos)
         orders_[level.tail].next = slot;
@@ -154,11 +196,11 @@ void OrderBook::rest(Levels& levels, OrderId id, Side side, Price price, Quantit
 }
 
 // Unlinks a resting order from its queue and drops the level if it is now empty.
-template <class Levels>
-void OrderBook::remove(Levels& levels, Slot slot) {
+template <template <class> class Levels>
+template <class Side_>
+void BasicOrderBook<Levels>::remove(Side_& levels, Slot slot) {
     const Order& order = orders_[slot];
-    const auto it = levels.find(order.price);
-    Level& level = it->second;
+    Level& level = *levels.find(order.price);
 
     if (order.prev != npos)
         orders_[order.prev].next = order.next;
@@ -171,12 +213,13 @@ void OrderBook::remove(Levels& levels, Slot slot) {
 
     level.total -= order.quantity;
     if (level.head == npos)
-        levels.erase(it);
+        levels.erase(order.price);
     index_.erase(order.id);
     release(slot);
 }
 
-OrderBook::Slot OrderBook::allocate() {
+template <template <class> class Levels>
+Slot BasicOrderBook<Levels>::allocate() {
     if (!free_slots_.empty()) {
         const Slot slot = free_slots_.back();
         free_slots_.pop_back();
@@ -186,8 +229,12 @@ OrderBook::Slot OrderBook::allocate() {
     return static_cast<Slot>(orders_.size() - 1);
 }
 
-void OrderBook::release(Slot slot) {
+template <template <class> class Levels>
+void BasicOrderBook<Levels>::release(Slot slot) {
     free_slots_.push_back(slot);
 }
+
+template class BasicOrderBook<MapLevels>;
+template class BasicOrderBook<ArrayLevels>;
 
 }  // namespace lob
