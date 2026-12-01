@@ -124,11 +124,14 @@ int replay(std::FILE* stream, const std::vector<Symbol>& wanted, const char* boo
     std::printf("  more shares than open  %14llu\n", static_cast<unsigned long long>(s.excess_quantity));
     std::printf("Observed\n");
     std::printf("  executed shares        %14llu\n", static_cast<unsigned long long>(s.executed_shares));
-    std::printf("  executions at the best price of their side   %6.2f%%\n",
+    std::printf("  executions at the best price of their side   %14llu  (%.4f%%)\n",
+                static_cast<unsigned long long>(s.executions_at_best),
                 percent(s.executions_at_best, s.executions));
-    std::printf("  ...and first in the queue at that price      %6.2f%%\n",
+    std::printf("  ...and first in the queue at that price      %14llu  (%.4f%%)\n",
+                static_cast<unsigned long long>(s.executions_at_front),
                 percent(s.executions_at_front, s.executions));
-    std::printf("  new orders priced at or through the other side %5.3f%%\n",
+    std::printf("  new orders priced at or through the other side %12llu  (%.4f%%)\n",
+                static_cast<unsigned long long>(s.adds_at_crossing_price),
                 percent(s.adds_at_crossing_price, s.adds + s.replaces));
     std::printf("  most orders resting at once %10llu\n", static_cast<unsigned long long>(s.max_resting));
     std::printf("  at the end: %llu orders on %zu price levels in %zu stocks, %zu books locked or crossed\n",

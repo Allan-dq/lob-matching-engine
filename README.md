@@ -3,9 +3,8 @@
 A single-instrument limit order book with a price-time-priority matching engine, in C++20.
 The library has no dependencies beyond the standard library; the tests use GoogleTest.
 
-**Status: work in progress.** The matching core, two interchangeable containers for the
-price levels, the tests and a benchmark on synthetic order flow are done. A replay of public
-exchange data is next.
+The matching core, two interchangeable containers for the price levels, a benchmark on
+synthetic order flow and a replay of a full day of Nasdaq order data are in place.
 
 ## What it does
 
@@ -16,6 +15,8 @@ exchange data is next.
 | `add_limit(..., TimeInForce::FillOrKill)` | Trades only if the whole quantity can trade on arrival. If it cannot, nothing trades and the book is unchanged. |
 | `add_market(id, side, quantity)` | Trades at any price until filled or the opposite side is empty. The unfilled remainder is dropped. |
 | `cancel(id)` | Removes a resting order. |
+| `reduce(id, quantity)` | Takes quantity off a resting order, which keeps its place in the queue. |
+| `insert(id, side, price, quantity)` | Rests an order without matching. Only for rebuilding a book from a market-data feed (see the replay below). |
 | `modify(id, new_price, new_quantity)` | Same price and a smaller quantity keeps the order's place in the queue. A new price or a larger quantity is a cancel and re-entry at the back of the queue, and can trade. |
 
 Every trade is at the resting order's price. Requests with a zero quantity, an id that is
@@ -99,6 +100,60 @@ What these numbers are not:
   between runs. The largest single values (tens of microseconds) are
   consistent with the operating system interrupting the process and were not investigated.
 
+## Replay of Nasdaq data
+
+`tools/itch_replay.cpp` reads a Nasdaq TotalView-ITCH 5.0 file (`include/lob/itch.hpp` is
+the decoder) and rebuilds one book per stock. The feed is the exchange's output: matching
+has already happened, and each message says what became of a visible order. So the replay
+does not run the matching logic. New orders are inserted as they are, and executions,
+partial cancels, deletes and replaces are applied to the orders they name. This checks the
+book-keeping against real data, and it measures how often the exchange's own executions
+follow the price and time priority that the matching logic here implements.
+
+Nasdaq publishes sample files at <https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/>. No data is
+included in this repository.
+
+```bash
+gunzip -c 12302019.NASDAQ_ITCH50.gz > 12302019.NASDAQ_ITCH50     # 3.5 GB -> 8.3 GB
+./build/lob_itch_replay 12302019.NASDAQ_ITCH50                   # all stocks, std::map levels
+./build/lob_itch_replay 12302019.NASDAQ_ITCH50 --symbol AAPL --book array
+```
+
+The file for 30 December 2019, all stocks (output in
+`bench/results/itch_12302019_m1pro.txt`):
+
+| | |
+|---|---|
+| Messages in the file | 268,744,780 |
+| Messages that change a book | 263,241,937 (118.6 M new orders, 114.4 M deletes, 21.6 M replaces, 5.8 M executions, 2.8 M partial cancels) |
+| Messages the book could not apply | 0 (no unknown order, no execution or cancel larger than the open quantity, no rejected order) |
+| Orders left when the file ends | 0 |
+| Most orders resting at once | 1,924,078 |
+| Executions of an order at the best price of its side | 5,822,468 of 5,822,741 (99.995%) |
+| ...that was also first in the queue at that price | 5,729,527 (98.40%) |
+| New orders priced at or through the opposite best price | 2,630 (0.002%) |
+| Time, Apple M1 Pro, one thread | 98.5 s, 2.7 million messages/s (decoding alone: 2.8 s) |
+
+What this shows and what it does not:
+
+- Every one of the 263 million book messages named an order the book had, with enough
+  quantity, and the books were empty at the end of the day. A wrong field offset in the
+  decoder or a book-keeping error in `insert`, `reduce` or `cancel` would show up here.
+- The executions that were not at the best price or not first in the queue (about 1.6%)
+  were not investigated. The feed only shows displayed orders, and auctions do not trade
+  in queue order, so some are expected; how many is not established here.
+- It is not a test of the matching logic, which the feed does not exercise.
+- Throughput is about a fifth of the synthetic benchmark's. The replay keeps up to 1.9
+  million orders in one book per stock, against 10,000 orders in one book. Running
+  the synthetic benchmark with 2,000,000 resting orders (`--prefill 2000000`) gives 3.4 to
+  4.3 million requests/s, close to the replay, which points at memory access rather than
+  the feed as the reason; this was not profiled.
+- The tick-array book is a poor fit for raw ITCH prices. Prices are in units of 1/10,000
+  dollar, so its range of about 4 million ticks is 419 dollars, and it is anchored at the
+  first prices it sees. For AAPL it rejected 26 orders outside that range and used
+  about 228 MB against 20 MB for the map; for SPY it rejected 485,971 orders. An all-stock
+  replay with it would not fit in memory. The map-based book has no such limit.
+
 ## Tests
 
 ```bash
@@ -116,6 +171,8 @@ ctest --test-dir build --output-on-failure
   requests drive each book and a deliberately naive reference book
   (`tests/reference_book.hpp`: one vector, linear scans). After every request the trades must
   be identical, the book must not be crossed, and the visible state must match.
+- `tests/test_itch.cpp`: the ITCH decoder and the replay, on messages built byte by byte
+  in the test, including short and truncated messages.
 - A short run of the benchmark is part of the test suite; it fails if the two books trade
   different quantities on the same flow.
 

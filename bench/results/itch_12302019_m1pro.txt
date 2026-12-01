@@ -1,0 +1,199 @@
+Nasdaq TotalView-ITCH 5.0 sample file 12302019.NASDAQ_ITCH50 (30 December 2019, all stocks),
+8,251,407,909 bytes uncompressed, from https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/
+Apple M1 Pro, macOS 27.2.1, Apple clang 21.0.0, Release (-O3), single thread, file in the page cache.
+
+$ lob_itch_replay 12302019.NASDAQ_ITCH50 --parse-only
+Parse only: 268744780 messages (263241937 book messages) in 2.79 s, 96.35 million messages/s, checksum 16210625435105288
+
+$ lob_itch_replay 12302019.NASDAQ_ITCH50
+Book: std::map levels
+Messages read                 268744780
+  skipped (other stocks)              0
+  applied to a book           263241937
+    new orders                118631456
+    executions                  5822741
+    partial cancels             2787676
+    deletes                   114360997
+    replaces                   21639067
+  not book messages             5502843
+Could not be applied
+  malformed                           0
+  new order rejected                  0
+  order not on the book               0
+  more shares than open               0
+Observed
+  executed shares             711223674
+  executions at the best price of their side          5822468  (99.9953%)
+  ...and first in the queue at that price             5729527  (98.3991%)
+  new orders priced at or through the other side         2630  (0.0019%)
+  most orders resting at once    1924078
+  at the end: 0 orders on 0 price levels in 0 stocks, 0 books locked or crossed
+Time 98.52 s, 2.73 million messages/s read, 2.67 million book messages/s
+
+$ lob_itch_replay 12302019.NASDAQ_ITCH50 --symbol AAPL --book map   (peak memory from /usr/bin/time -l on the last line)
+Stock: AAPL
+Book: std::map levels
+Messages read                 268744780
+  skipped (other stocks)      261729758
+  applied to a book             1512179
+    new orders                   698744
+    executions                    60543
+    partial cancels                1467
+    deletes                      654457
+    replaces                      96968
+  not book messages             5502843
+Could not be applied
+  malformed                           0
+  new order rejected                  0
+  order not on the book               0
+  more shares than open               0
+Observed
+  executed shares               5085033
+  executions at the best price of their side            60543  (100.0000%)
+  ...and first in the queue at that price               59784  (98.7463%)
+  new orders priced at or through the other side            0  (0.0000%)
+  most orders resting at once      27110
+  at the end: 0 orders on 0 price levels in 0 stocks, 0 books locked or crossed
+            20496384  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2772  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  28  voluntary context switches
+                3787  involuntary context switches
+         16337263781  instructions retired
+          9218788869  cycles elapsed
+            20398512  peak memory footprint
+
+$ lob_itch_replay 12302019.NASDAQ_ITCH50 --symbol AAPL --book array   (peak memory from /usr/bin/time -l on the last line)
+Stock: AAPL
+Book: tick-array levels
+Messages read                 268744780
+  skipped (other stocks)      261729758
+  applied to a book             1512179
+    new orders                   698744
+    executions                    60543
+    partial cancels                1467
+    deletes                      654457
+    replaces                      96968
+  not book messages             5502843
+Could not be applied
+  malformed                           0
+  new order rejected                 26
+  order not on the book              26
+  more shares than open               0
+Observed
+  executed shares               5085033
+  executions at the best price of their side            60543  (100.0000%)
+  ...and first in the queue at that price               59784  (98.7463%)
+  new orders priced at or through the other side            0  (0.0000%)
+  most orders resting at once      27090
+  at the end: 0 orders on 0 price levels in 0 stocks, 0 books locked or crossed
+           227557376  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               16218  page reclaims
+                   8  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   1  voluntary context switches
+                3663  involuntary context switches
+         16361531202  instructions retired
+          9058346692  cycles elapsed
+           234308184  peak memory footprint
+
+$ lob_itch_replay 12302019.NASDAQ_ITCH50 --symbol SPY --book map   (peak memory from /usr/bin/time -l on the last line)
+Stock: SPY
+Book: std::map levels
+Messages read                 268744780
+  skipped (other stocks)      261109796
+  applied to a book             2132141
+    new orders                   991829
+    executions                    42635
+    partial cancels               19861
+    deletes                      960499
+    replaces                     117317
+  not book messages             5502843
+Could not be applied
+  malformed                           0
+  new order rejected                  0
+  order not on the book               0
+  more shares than open               0
+Observed
+  executed shares               6277597
+  executions at the best price of their side            42635  (100.0000%)
+  ...and first in the queue at that price               41289  (96.8430%)
+  new orders priced at or through the other side            0  (0.0000%)
+  most orders resting at once       1949
+  at the end: 0 orders on 0 price levels in 0 stocks, 0 books locked or crossed
+            17465344  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                1233  page reclaims
+                   3  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   5  voluntary context switches
+                3426  involuntary context switches
+         16303008716  instructions retired
+          8715507961  cycles elapsed
+            16892336  peak memory footprint
+
+$ lob_itch_replay 12302019.NASDAQ_ITCH50 --symbol SPY --book array   (peak memory from /usr/bin/time -l on the last line)
+Stock: SPY
+Book: tick-array levels
+Messages read                 268744780
+  skipped (other stocks)      261109796
+  applied to a book             2132141
+    new orders                   991829
+    executions                    42635
+    partial cancels               19861
+    deletes                      960499
+    replaces                     117317
+  not book messages             5502843
+Could not be applied
+  malformed                           0
+  new order rejected             485971
+  order not on the book          543845
+  more shares than open               0
+Observed
+  executed shares               3086083
+  executions at the best price of their side            22527  (52.8369%)
+  ...and first in the queue at that price               21913  (51.3967%)
+  new orders priced at or through the other side            0  (0.0000%)
+  most orders resting at once       1800
+  at the end: 0 orders on 0 price levels in 0 stocks, 0 books locked or crossed
+           204161024  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               12663  page reclaims
+                  10  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   3  voluntary context switches
+                3504  involuntary context switches
+         16019853793  instructions retired
+          8635787919  cycles elapsed
+           203719232  peak memory footprint
