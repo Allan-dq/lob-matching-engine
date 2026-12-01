@@ -337,6 +337,61 @@ TYPED_TEST(OrderBookTest, BestPriceIsFoundAcrossGapsBetweenLevels) {
     EXPECT_FALSE(book.best_bid().has_value());
 }
 
+TYPED_TEST(OrderBookTest, ReduceKeepsQueuePositionAndRemovesAtZero) {
+    TypeParam book;
+    book.add_limit(1, Side::Buy, 100, 10);
+    book.add_limit(2, Side::Buy, 100, 10);
+
+    EXPECT_TRUE(book.reduce(1, 4));
+    EXPECT_EQ(book.open_quantity(1), 6u);
+    EXPECT_EQ(book.depth(Side::Buy, 100), 16u);
+    // Order 1 is still first: a sell of 7 takes its 6, then 1 from order 2.
+    const Result r = book.add_limit(3, Side::Sell, 100, 7);
+    EXPECT_EQ(trades_of(r), (std::vector<Trade>{{1, 3, 100, 6}, {2, 3, 100, 1}}));
+
+    EXPECT_FALSE(book.reduce(2, 0));
+    EXPECT_FALSE(book.reduce(2, 10));  // only 9 left
+    EXPECT_FALSE(book.reduce(42, 1));
+    EXPECT_EQ(book.open_quantity(2), 9u);
+
+    EXPECT_TRUE(book.reduce(2, 9));
+    EXPECT_TRUE(book.empty());
+    EXPECT_FALSE(book.best_bid().has_value());
+}
+
+TYPED_TEST(OrderBookTest, InsertRestsWithoutMatching) {
+    TypeParam book;
+    book.add_limit(1, Side::Sell, 100, 5);
+
+    EXPECT_TRUE(book.insert(2, Side::Buy, 101, 5));  // would have traded as a limit order
+    EXPECT_EQ(book.order_count(), 2u);
+    EXPECT_EQ(book.best_bid(), 101);
+    EXPECT_EQ(book.best_ask(), 100);
+
+    EXPECT_FALSE(book.insert(2, Side::Buy, 99, 5));  // id in use
+    EXPECT_FALSE(book.insert(3, Side::Buy, 99, 0));
+    EXPECT_EQ(book.order_count(), 2u);
+}
+
+TYPED_TEST(OrderBookTest, FindDescribesARestingOrder) {
+    TypeParam book;
+    book.add_limit(1, Side::Sell, 105, 5);
+    book.add_limit(2, Side::Sell, 105, 7);
+
+    EXPECT_FALSE(book.find(3).has_value());
+    const auto first = book.find(1);
+    const auto second = book.find(2);
+    ASSERT_TRUE(first && second);
+    EXPECT_EQ(first->side, Side::Sell);
+    EXPECT_EQ(first->price, 105);
+    EXPECT_EQ(first->quantity, 5u);
+    EXPECT_TRUE(first->front_of_queue);
+    EXPECT_FALSE(second->front_of_queue);
+
+    book.cancel(1);
+    EXPECT_TRUE(book.find(2)->front_of_queue);
+}
+
 TEST(ArrayOrderBook, GrowsInBothDirectionsAndKeepsItsOrders) {
     ArrayOrderBook book;
     book.add_limit(1, Side::Buy, 0, 3);

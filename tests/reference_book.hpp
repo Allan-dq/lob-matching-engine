@@ -48,6 +48,16 @@ class ReferenceBook {
         return true;
     }
 
+    bool reduce(OrderId id, Quantity quantity) {
+        const auto it = find(id);
+        if (it == orders_.end() || quantity == 0 || quantity > it->quantity)
+            return false;
+        it->quantity -= quantity;
+        if (it->quantity == 0)
+            orders_.erase(it);
+        return true;
+    }
+
     Outcome modify(OrderId id, Price new_price, Quantity new_quantity) {
         const auto it = find(id);
         if (it == orders_.end() || new_quantity == 0)

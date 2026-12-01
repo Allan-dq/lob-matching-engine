@@ -29,6 +29,12 @@ if(LOB_BUILD_BENCHMARK)
   target_link_libraries(lob_bench PRIVATE lob)
 endif()
 
+option(LOB_BUILD_TOOLS "Build the ITCH replay tool" ON)
+if(LOB_BUILD_TOOLS)
+  add_executable(lob_itch_replay tools/itch_replay.cpp)
+  target_link_libraries(lob_itch_replay PRIVATE lob)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   include(FetchContent)
@@ -41,7 +47,7 @@ if(BUILD_TESTING)
   set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(googletest)
 
-  add_executable(lob_tests tests/test_order_book.cpp tests/test_randomized.cpp)
+  add_executable(lob_tests tests/test_order_book.cpp tests/test_randomized.cpp tests/test_itch.cpp)
   target_link_libraries(lob_tests PRIVATE lob GTest::gtest_main)
 
   include(GoogleTest)

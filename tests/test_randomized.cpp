@@ -72,8 +72,11 @@ void run_differential(std::uint64_t seed, int steps) {
             ASSERT_EQ(got.accepted, want.accepted) << "step " << step;
             ASSERT_EQ(std::vector<Trade>(got.trades.begin(), got.trades.end()), want.trades)
                 << "step " << step;
-        } else if (a < 80) {  // cancel
+        } else if (a < 72) {  // cancel
             ASSERT_EQ(book.cancel(some_id), reference.cancel(some_id)) << "step " << step;
+        } else if (a < 80) {  // take some quantity off an order
+            const Quantity q = quantity(rng);
+            ASSERT_EQ(book.reduce(some_id, q), reference.reduce(some_id, q)) << "step " << step;
         } else {  // modify
             const Price p = price(rng);
             const Quantity q = quantity(rng);

@@ -51,6 +51,42 @@ bool BasicOrderBook<Levels>::cancel(OrderId id) {
 }
 
 template <template <class> class Levels>
+bool BasicOrderBook<Levels>::reduce(OrderId id, Quantity quantity) {
+    const auto it = index_.find(id);
+    if (it == index_.end() || quantity == 0)
+        return false;
+
+    Order& order = orders_[it->second];
+    if (quantity > order.quantity)
+        return false;
+    if (quantity == order.quantity)
+        return cancel(id);
+
+    Level& level = order.side == Side::Buy ? *bids_.find(order.price)
+                                           : *asks_.find(order.price);
+    level.total -= quantity;
+    order.quantity -= quantity;
+    return true;
+}
+
+template <template <class> class Levels>
+bool BasicOrderBook<Levels>::insert(OrderId id, Side side, Price price, Quantity quantity) {
+    if (quantity == 0 || index_.contains(id))
+        return false;
+
+    if (side == Side::Buy) {
+        if (!bids_.can_hold(price))
+            return false;
+        rest(bids_, id, side, price, quantity);
+    } else {
+        if (!asks_.can_hold(price))
+            return false;
+        rest(asks_, id, side, price, quantity);
+    }
+    return true;
+}
+
+template <template <class> class Levels>
 Result BasicOrderBook<Levels>::modify(OrderId id, Price new_price, Quantity new_quantity) {
     trades_.clear();
     const auto it = index_.find(id);
@@ -97,6 +133,15 @@ template <template <class> class Levels>
 Quantity BasicOrderBook<Levels>::open_quantity(OrderId id) const {
     const auto it = index_.find(id);
     return it == index_.end() ? 0 : orders_[it->second].quantity;
+}
+
+template <template <class> class Levels>
+std::optional<OrderView> BasicOrderBook<Levels>::find(OrderId id) const {
+    const auto it = index_.find(id);
+    if (it == index_.end())
+        return std::nullopt;
+    const Order& order = orders_[it->second];
+    return OrderView{order.side, order.price, order.quantity, order.prev == npos};
 }
 
 template <template <class> class Levels>

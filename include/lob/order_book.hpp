@@ -22,6 +22,14 @@ struct Result {
     std::span<const Trade> trades;
 };
 
+// What the book knows about one resting order.
+struct OrderView {
+    Side side;
+    Price price;
+    Quantity quantity;    // open quantity
+    bool front_of_queue;  // true if it is the oldest order at its price
+};
+
 // Single-instrument limit order book with price-time priority.
 //
 // Levels is the container for the price levels of each side: MapLevels or
@@ -50,6 +58,18 @@ class BasicOrderBook {
     // Removes a resting order. Returns false if id is not on the book.
     bool cancel(OrderId id);
 
+    // Takes `quantity` off a resting order, which keeps its place in the
+    // queue, and removes the order when nothing is left. Returns false, and
+    // changes nothing, if id is not on the book or quantity is zero or more
+    // than the order's open quantity.
+    bool reduce(OrderId id, Quantity quantity);
+
+    // Rests an order without matching it. This is for rebuilding a book from
+    // a market-data feed, where the exchange has already done the matching;
+    // unlike every other request it can leave the book crossed. Returns
+    // false under the conditions that make add_limit reject an order.
+    bool insert(OrderId id, Side side, Price price, Quantity quantity);
+
     // Sets the price and open quantity of a resting order.
     // Same price and a smaller or equal quantity: the order keeps its place in
     // the queue. Anything else is a cancel followed by add_limit, so the order
@@ -62,6 +82,7 @@ class BasicOrderBook {
     std::optional<Price> best_ask() const;
     Quantity depth(Side side, Price price) const;  // total resting quantity at a price
     Quantity open_quantity(OrderId id) const;      // 0 if id is not on the book
+    std::optional<OrderView> find(OrderId id) const;
     std::size_t level_count(Side side) const;
     std::size_t order_count() const { return index_.size(); }
     bool empty() const { return index_.empty(); }
